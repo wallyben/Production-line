@@ -1,0 +1,4 @@
+sources:
+  - name: primary_source
+    url: https://api.example.com/events
+    type: http_polling
