@@ -1,0 +1,36 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    needs: []
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and push image
+        run: |
+          echo "${{ secrets.GHCR_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker build -f infra/docker/Dockerfile.api -t ghcr.io/${{ github.repository }}/api:${{ github.sha }} .
+          docker build -f infra/docker/Dockerfile.worker -t ghcr.io/${{ github.repository }}/worker:${{ github.sha }} .
+          docker push ghcr.io/${{ github.repository }}/api:${{ github.sha }}
+          docker push ghcr.io/${{ github.repository }}/worker:${{ github.sha }}
+
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            cd /opt/production-line
+            git pull origin main
+            echo "API_IMAGE=ghcr.io/${{ github.repository }}/api:${{ github.sha }}" > .image_tags
+            echo "WORKER_IMAGE=ghcr.io/${{ github.repository }}/worker:${{ github.sha }}" >> .image_tags
+            docker compose pull
+            docker compose up -d --no-deps api worker beat
+            sleep 5
+            curl -f http://localhost:8000/health || exit 1
